@@ -1,0 +1,22 @@
+Hands-on 5 verification (Linux, project root)
+
+First seed run:  Inserted: 15; skipped: 0
+Second seed run: Inserted: 0; skipped: 15
+
+.venv/bin/python -m pytest -q
+35 passed, 1 warning in 2.37s
+Warning: Starlette deprecated its httpx-based TestClient integration.
+
+npm run build (from frontend/)
+tsc -b && vite build
+vite v8.4.1 building client environment for production...
+2208 modules transformed.
+built in 293ms
+
+Swagger GET /devices: HTTP 200, 15 records.
+Swagger GET /devices?status=offline: HTTP 200, 4 offline records.
+GET /devices?limit=101: HTTP 422.
+Vite proxied GET /devices on browser reload: HTTP 200.
+Dashboard: 15 total, 11 online, 4 offline.
+
+This checkout did not contain a pre-existing SQLite database or frontend.

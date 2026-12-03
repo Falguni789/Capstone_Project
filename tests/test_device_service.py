@@ -37,6 +37,20 @@ def test_register_stores_device(
     assert repository.list_devices() == [device]
 
 
+def test_list_offset_without_limit_uses_default_page_size(
+    service_and_repository: tuple[InMemoryDeviceRepository, DeviceService],
+) -> None:
+    _, service = service_and_repository
+    for index in range(55):
+        service.register(DeviceCreate(
+            name=f"Router {index}", device_type="router", ip_address="192.168.1.1"
+        ))
+
+    all_devices = service.list()
+    assert len(all_devices) == 55
+    assert service.list(offset=1) == all_devices[1:51]
+
+
 def test_register_raises_for_duplicate_id(
     service_and_repository: tuple[InMemoryDeviceRepository, DeviceService],
 ) -> None:

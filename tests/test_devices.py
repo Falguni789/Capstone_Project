@@ -77,6 +77,25 @@ def test_device_lifecycle_and_events(
     assert str(published_events[0].device_id) == device["device_id"]
 
 
+def test_device_list_filters_pagination_and_validation(client: TestClient) -> None:
+    records = [
+        {"name": "Cisco Router", "device_type": "router", "ip_address": "192.168.1.1", "status": "online"},
+        {"name": "Cisco Switch", "device_type": "switch", "ip_address": "192.168.1.2", "status": "offline"},
+        {"name": "Other Router", "device_type": "router", "ip_address": "192.168.1.3", "status": "offline"},
+    ]
+    created = [client.post("/devices", json=record).json() for record in records]
+    ordered = sorted(created, key=lambda device: device["device_id"])
+    response = client.get("/devices", headers={"X-Request-ID": "list-check"})
+    assert response.json() == ordered
+    assert response.headers["X-Request-ID"] == "list-check"
+    assert client.get("/devices", params={"status": "offline", "device_type": "router"}).json() == [created[2]]
+    assert client.get("/devices", params={"search": "cIsCo"}).json() == [device for device in ordered if "Cisco" in device["name"]]
+    assert client.get("/devices", params={"limit": 1, "offset": 1}).json() == ordered[1:2]
+    assert client.get("/devices", params={"offset": 1}).json() == ordered[1:]
+    for params in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
+        assert client.get("/devices", params=params).status_code == 422
+
+
 def test_registration_and_missing_device_emit_structured_events(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:

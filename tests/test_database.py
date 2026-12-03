@@ -12,6 +12,37 @@ from app.models import DeviceResponse
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services import device_service as device_service_module
 from app.services.device_service import DeviceService
+from scripts import seed_devices
+
+
+def test_seed_preserves_existing_devices_and_skips_conflicts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'seed.db'}")
+    database.Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    original_id = uuid4()
+    with session_factory() as session:
+        session.add(DeviceRow(
+            device_id=original_id, name="Existing device", device_type="server",
+            ip_address="192.168.60.11", status="offline",
+        ))
+        session.commit()
+    monkeypatch.setattr(seed_devices, "engine", engine)
+    monkeypatch.setattr(seed_devices, "SessionLocal", session_factory)
+
+    seed_devices.main()
+    assert "Inserted: 14; skipped: 1" in capsys.readouterr().out
+    seed_devices.main()
+    assert "Inserted: 0; skipped: 15" in capsys.readouterr().out
+    with session_factory() as session:
+        rows = session.scalars(select(DeviceRow)).all()
+        assert len(rows) == 15
+        original = session.get(DeviceRow, original_id)
+        assert original is not None
+        assert (original.name, original.status) == ("Existing device", "offline")
+        assert {(row.name, row.device_type, row.ip_address, row.status) for row in rows if row.device_id != original_id} == set(seed_devices.DEMO_DEVICES[1:])
+    engine.dispose()
 
 
 def test_get_session_commits_and_closes_on_success(
