@@ -35,7 +35,34 @@ npm run dev
 ```
 
 Open the Vite URL printed in the terminal. The development server proxies
-`/devices` to FastAPI; the dashboard reads the current SQLite inventory.
+`/devices` and `/analytics` to FastAPI; the dashboard reads the current SQLite
+inventory and analytics.
+
+## Advanced Analytics
+
+`GET /analytics/devices` returns the device totals, online/offline counts by
+device type, alert totals per device (including devices with no alerts),
+repeated-alert devices, and the latest alert for each device. The SQLite schema
+uses `devices(device_id, name, device_type, ip_address, status)` and
+`alerts(id, device_id, message, timestamp)`. `alerts.device_id` is not declared
+as a foreign key, so analytics joins on the UUID explicitly and uses an outer
+join where devices without alerts must remain visible.
+
+The grouped device query combines AND/OR predicates with `COUNT` and `GROUP BY`.
+Alert counts use a `LEFT OUTER JOIN`; repeat offenders use an `INNER JOIN`,
+`GROUP BY`, and `HAVING COUNT(alerts.id) > 1`. A `ROW_NUMBER()` subquery chooses
+each device's latest alert, ordered by timestamp and alert ID for deterministic
+ties. Query plans are documented in
+`submission-evidence/hands-on-7-report.md`. No permanent alert index is added
+for the current 17-device, 4-alert sample; SQLite already selects an automatic
+lookup index for the left join.
+
+To seed four repeatable Hands-on 7 demonstration alerts for the existing
+`Cisco-Core-Router-01`, `Cisco-Edge-Switch-01`, and `App-Server-01` records, run
+`python scripts/seed_demo_alerts.py`. Every row is marked
+`[NETPULSE-H7-DEMO]`; rerunning the command does not duplicate rows. Remove only
+these marked alerts with `python scripts/seed_demo_alerts.py --cleanup`.
+Back up `netpulse.db` before running either write command.
 
 ## Request IDs and Logs
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Activity, CircleAlert, Database, Plus, RefreshCw, Search, Server, Wifi, WifiOff } from 'lucide-react'
+import { Activity, Bell, ChartNoAxesColumnIncreasing, CircleAlert, Database, Plus, RefreshCw, Search, Server, Wifi, WifiOff } from 'lucide-react'
 import DeviceForm from './DeviceForm'
-import { listDevices, type Device, type DeviceStatus, type DeviceType } from './api'
+import { getDeviceAnalytics, listDevices, type Device, type DeviceAnalytics, type DeviceStatus, type DeviceType } from './api'
 import './App.css'
 
 type LoadState = 'loading' | 'ready' | 'error'
@@ -9,8 +9,10 @@ type LoadState = 'loading' | 'ready' | 'error'
 function App() {
   const [devices, setDevices] = useState<Device[]>([])
   const [inventory, setInventory] = useState<Device[]>([])
+  const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
   const [state, setState] = useState<LoadState>('loading')
   const [summaryState, setSummaryState] = useState<LoadState>('loading')
+  const [analyticsState, setAnalyticsState] = useState<LoadState>('loading')
   const [refresh, setRefresh] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [notice, setNotice] = useState('')
@@ -31,6 +33,21 @@ function App() {
       }
     }
     void loadInventory()
+    return () => controller.abort()
+  }, [refresh])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function loadAnalytics() {
+      setAnalyticsState('loading')
+      try {
+        setAnalytics(await getDeviceAnalytics(controller.signal))
+        setAnalyticsState('ready')
+      } catch {
+        if (!controller.signal.aborted) setAnalyticsState('error')
+      }
+    }
+    void loadAnalytics()
     return () => controller.abort()
   }, [refresh])
 
@@ -85,6 +102,62 @@ function App() {
           ))}
         </section>
         {summaryState === 'error' && <p className="summary-error" role="alert">Unable to load summary counts. Refresh to try again.</p>}
+
+        <section className="analytics-section" aria-label="Device and alert analytics">
+          <div className="analytics-title"><div><p className="eyebrow">INSIGHTS <span>/</span> HEALTH</p><h2>Device analytics</h2></div><span className="analytics-period">LIVE FROM SQLITE</span></div>
+          {analyticsState === 'loading' && <div className="analytics-state" role="status">Loading analytics...</div>}
+          {analyticsState === 'error' && <div className="analytics-state error" role="alert"><CircleAlert size={18} />Unable to load analytics. Refresh to try again.</div>}
+          {analyticsState === 'ready' && analytics && (
+            <div className="analytics-grid">
+              <section className="analytics-panel" aria-labelledby="distribution-heading">
+                <div className="panel-heading"><span className="panel-icon distribution-icon"><ChartNoAxesColumnIncreasing size={18} /></span><div><h3 id="distribution-heading">Device distribution</h3><p>{analytics.total_devices} devices grouped by type and status</p></div></div>
+                <div className="distribution-list">
+                  {analytics.device_type_breakdown.map((item) => {
+                    const onlineWidth = item.total_count ? `${item.online_count / item.total_count * 100}%` : '0%'
+                    const offlineWidth = item.total_count ? `${item.offline_count / item.total_count * 100}%` : '0%'
+                    const label = item.device_type[0].toUpperCase() + item.device_type.slice(1)
+                    return (
+                      <div className="distribution-row" key={item.device_type}>
+                        <div className="distribution-label"><strong>{label}</strong><span>{item.total_count} total</span></div>
+                        <div className="stack-track" role="img" aria-label={`${label}: ${item.online_count} online, ${item.offline_count} offline`}>
+                          <span className="stack-segment online-segment" style={{ width: onlineWidth }} />
+                          <span className="stack-segment offline-segment" style={{ width: offlineWidth }} />
+                        </div>
+                        <div className="distribution-values"><span><i className="legend-dot online-dot" />Online <b>{item.online_count}</b></span><span><i className="legend-dot offline-dot" />Offline <b>{item.offline_count}</b></span></div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+
+              <section className="analytics-panel alert-panel" aria-labelledby="alerts-heading">
+                <div className="panel-heading"><span className="panel-icon alert-icon"><Bell size={18} /></span><div><h3 id="alerts-heading">Alert analytics</h3><p>Alert volume and latest device events</p></div></div>
+                <div className="alert-metrics">
+                  <div><span>Total alerts</span><strong>{analytics.total_alerts}</strong></div>
+                  <div><span>Repeated-alert devices</span><strong>{analytics.repeated_alert_devices.length}</strong></div>
+                </div>
+                <div className="alert-detail-grid">
+                  <section className="alert-detail" aria-labelledby="repeat-heading">
+                    <h4 id="repeat-heading">Repeated alerts</h4>
+                    {analytics.repeated_alert_devices.length ? (
+                      <div className="repeat-list">
+                        {analytics.repeated_alert_devices.map((item) => <div className="repeat-row" key={item.device_id}><span>{item.device_name}</span><strong>{item.alert_count} alerts</strong></div>)}
+                      </div>
+                    ) : <p className="analytics-empty">No devices have repeated alerts.</p>}
+                  </section>
+                  <section className="alert-detail latest-detail" aria-labelledby="latest-heading">
+                    <h4 id="latest-heading">Latest alerts</h4>
+                    {analytics.latest_alerts.length ? (
+                      <div className="latest-list">
+                        {analytics.latest_alerts.map((alert) => <article className="latest-alert" key={alert.alert_id}><div><strong>{alert.device_name ?? 'Unknown device'}</strong><time dateTime={alert.timestamp}>{new Date(alert.timestamp).toLocaleString()}</time></div><p>{alert.message}</p></article>)}
+                      </div>
+                    ) : <p className="analytics-empty">No alerts recorded.</p>}
+                  </section>
+                </div>
+              </section>
+            </div>
+          )}
+        </section>
 
         <section className="inventory" aria-labelledby="inventory-heading">
           <div className="inventory-heading"><div><h2 id="inventory-heading">All devices</h2><p>Network inventory</p></div>{state === 'ready' && <span className="record-count">{devices.length} {devices.length === 1 ? 'device' : 'devices'}</span>}</div>

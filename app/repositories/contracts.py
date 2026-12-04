@@ -1,7 +1,12 @@
 from typing import Protocol
 from uuid import UUID
 
-from app.models import AlertResponse, DeviceResponse, DeviceStatus
+from app.models import (
+    AlertResponse,
+    DeviceAnalyticsResponse,
+    DeviceResponse,
+    DeviceStatus,
+)
 
 
 class DeviceRepository(Protocol):
@@ -20,3 +25,5 @@ class DeviceRepository(Protocol):
     def list_alerts(self, device_id: UUID | None = None) -> list[AlertResponse]: ...
 
     def delete_device(self, device_id: UUID) -> DeviceResponse | None: ...
+
+    def get_analytics(self) -> DeviceAnalyticsResponse: ...

@@ -15,6 +15,38 @@ export type DeviceCreate = {
   ip_address: string
 }
 
+export type DeviceTypeAnalytics = {
+  device_type: DeviceType
+  total_count: number
+  online_count: number
+  offline_count: number
+}
+
+export type DeviceAlertCount = {
+  device_id: string
+  device_name: string
+  alert_count: number
+}
+
+export type LatestDeviceAlert = {
+  alert_id: number
+  device_id: string
+  device_name: string | null
+  message: string
+  timestamp: string
+}
+
+export type DeviceAnalytics = {
+  total_devices: number
+  online_count: number
+  offline_count: number
+  device_type_breakdown: DeviceTypeAnalytics[]
+  total_alerts: number
+  alert_counts_by_device: DeviceAlertCount[]
+  repeated_alert_devices: DeviceAlertCount[]
+  latest_alerts: LatestDeviceAlert[]
+}
+
 export async function listDevices(params: URLSearchParams, signal: AbortSignal): Promise<Device[]> {
   const query = params.toString()
   const response = await fetch(`/devices${query ? `?${query}` : ''}`, { signal })
@@ -36,4 +68,10 @@ export async function registerDevice(device: DeviceCreate): Promise<Device> {
     throw new Error(detail || `Registration failed (${response.status}).`)
   }
   return response.json() as Promise<Device>
+}
+
+export async function getDeviceAnalytics(signal: AbortSignal): Promise<DeviceAnalytics> {
+  const response = await fetch('/analytics/devices', { signal })
+  if (!response.ok) throw new Error('Unable to load device analytics')
+  return response.json() as Promise<DeviceAnalytics>
 }

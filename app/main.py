@@ -11,6 +11,7 @@ import structlog
 from app.db.database import Base, Engine, engine
 from app.logging_config import configure_logging
 import app.db.models
+from app.routes.analytics import router as analytics_router
 from app.routes.alerts import router as alerts_router
 from app.routes.devices import router as devices_router
 from app.routes.health import router as health_router
@@ -118,6 +119,7 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             headers={"X-Request-ID": request.state.request_id},
         )
 
+    app.include_router(analytics_router)
     app.include_router(devices_router)
     app.include_router(alerts_router)
     app.include_router(health_router)
