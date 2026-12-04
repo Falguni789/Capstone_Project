@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Activity, Bell, ChartNoAxesColumnIncreasing, CircleAlert, Database, Plus, RefreshCw, Search, Server, Wifi, WifiOff } from 'lucide-react'
+import { Activity, Bell, ChartNoAxesColumnIncreasing, CircleAlert, Database, LogOut, Plus, RefreshCw, Search, Server, Wifi, WifiOff } from 'lucide-react'
+import { useAuth } from './AuthContext'
 import DeviceForm from './DeviceForm'
-import { getDeviceAnalytics, listDevices, type Device, type DeviceAnalytics, type DeviceStatus, type DeviceType } from './api'
+import { ApiError, getDeviceAnalytics, listDevices, updateDeviceStatus, type Device, type DeviceAnalytics, type DeviceStatus, type DeviceType } from './api'
 import './App.css'
 
 type LoadState = 'loading' | 'ready' | 'error'
 
 function App() {
+  const { user, signOut } = useAuth()
   const [devices, setDevices] = useState<Device[]>([])
   const [inventory, setInventory] = useState<Device[]>([])
   const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
@@ -16,10 +18,30 @@ function App() {
   const [refresh, setRefresh] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [notice, setNotice] = useState('')
+  const [statusError, setStatusError] = useState('')
+  const [statusUpdatingId, setStatusUpdatingId] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<DeviceStatus | ''>('')
   const [deviceType, setDeviceType] = useState<DeviceType | ''>('')
   const hasFilters = Boolean(search || status || deviceType)
+
+  async function changeDeviceStatus(device: Device, nextStatus: DeviceStatus) {
+    if (nextStatus === device.status) return
+    setStatusError('')
+    setNotice('')
+    setStatusUpdatingId(device.device_id)
+    try {
+      await updateDeviceStatus(device.device_id, nextStatus)
+      setNotice(`${device.name} status changed to ${nextStatus}.`)
+      setRefresh((value) => value + 1)
+    } catch (error) {
+      setStatusError(error instanceof ApiError && error.status === 403
+        ? 'Your account cannot change device status.'
+        : 'Unable to update device status. Try again.')
+    } finally {
+      setStatusUpdatingId('')
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -73,9 +95,9 @@ function App() {
   const online = inventory.filter((device) => device.status === 'online').length
   const offline = inventory.filter((device) => device.status === 'offline').length
   const counts = [
-    { label: 'Total Devices', value: inventory.length, icon: Database, tone: 'total' },
-    { label: 'Online Devices', value: online, icon: Wifi, tone: 'online' },
-    { label: 'Offline Devices', value: offline, icon: WifiOff, tone: 'offline' },
+    { label: 'Total Devices', value: inventory.length, icon: Database, tone: 'total', caption: 'Registered devices' },
+    { label: 'Online Devices', value: online, icon: Wifi, tone: 'online', caption: 'Currently online' },
+    { label: 'Offline Devices', value: offline, icon: WifiOff, tone: 'offline', caption: 'Currently offline' },
   ]
 
   return (
@@ -83,21 +105,23 @@ function App() {
       <header className="topbar">
         <div className="brand"><span className="brand-icon"><Activity size={21} /></span><span>NetPulse</span></div>
         <span className="topbar-label">NETWORK OPERATIONS</span>
+        <div className="account-menu"><span className="account-identity"><strong>{user?.username}</strong><span>{user?.role}</span></span><button className="logout-button" type="button" onClick={signOut} title="Sign out"><LogOut size={16} /><span>Sign out</span></button></div>
       </header>
       <main className="content">
         <div className="page-heading">
           <div><p className="eyebrow">OVERVIEW <span>/</span> DEVICES</p><h1>Device inventory</h1><p className="subtitle">Your network, at a glance.</p></div>
-          <div className="heading-actions"><button className="refresh-button" type="button" onClick={() => setRefresh((value) => value + 1)} disabled={state === 'loading'}><RefreshCw size={16} /> Refresh</button><button className="primary-button" type="button" onClick={() => { setNotice(''); setFormOpen(true) }}><Plus size={16} /> Add Device</button></div>
+          <div className="heading-actions"><button className="refresh-button" type="button" onClick={() => setRefresh((value) => value + 1)} disabled={state === 'loading'}><RefreshCw size={16} /> Refresh</button>{user?.role === 'admin' && <button className="primary-button" type="button" onClick={() => { setNotice(''); setFormOpen(true) }}><Plus size={16} /> Add Device</button>}</div>
         </div>
 
-        {notice && <p className="success-message" role="status">{notice}</p>}
+        {notice && <output className="success-message">{notice}</output>}
+        {statusError && <p className="status-error" role="alert">{statusError}</p>}
 
         <section className="metrics" aria-label="Device summary">
-          {counts.map(({ label, value, icon: Icon, tone }) => (
+          {counts.map(({ label, value, icon: Icon, tone, caption }) => (
             <div className="metric" key={label}>
               <div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}><Icon size={18} /></span></div>
               <strong>{summaryState === 'ready' ? value : '--'}</strong>
-              <span className="metric-caption">{tone === 'total' ? 'Registered devices' : tone === 'online' ? 'Currently online' : 'Currently offline'}</span>
+              <span className="metric-caption">{caption}</span>
             </div>
           ))}
         </section>
@@ -105,7 +129,7 @@ function App() {
 
         <section className="analytics-section" aria-label="Device and alert analytics">
           <div className="analytics-title"><div><p className="eyebrow">INSIGHTS <span>/</span> HEALTH</p><h2>Device analytics</h2></div><span className="analytics-period">LIVE FROM SQLITE</span></div>
-          {analyticsState === 'loading' && <div className="analytics-state" role="status">Loading analytics...</div>}
+          {analyticsState === 'loading' && <output className="analytics-state">Loading analytics...</output>}
           {analyticsState === 'error' && <div className="analytics-state error" role="alert"><CircleAlert size={18} />Unable to load analytics. Refresh to try again.</div>}
           {analyticsState === 'ready' && analytics && (
             <div className="analytics-grid">
@@ -167,18 +191,18 @@ function App() {
             <div><label htmlFor="type-filter">Device type</label><select id="type-filter" value={deviceType} onChange={(event) => setDeviceType(event.target.value as DeviceType | '')}><option value="">All types</option><option value="router">Router</option><option value="switch">Switch</option><option value="server">Server</option></select></div>
             <button type="button" className="clear-button" onClick={() => { setSearch(''); setStatus(''); setDeviceType('') }} disabled={!hasFilters}>Clear Filters</button>
           </div>
-          {state === 'loading' && <div className="state-message" role="status">Loading devices...</div>}
+          {state === 'loading' && <output className="state-message">Loading devices...</output>}
           {state === 'error' && <div className="state-message error" role="alert"><CircleAlert size={20} /><span>Unable to load devices. Check that the API is running, then refresh.</span></div>}
           {state === 'ready' && devices.length === 0 && <div className="state-message"><Server size={22} /><span>{hasFilters ? 'No devices match your filters.' : 'No devices found.'}</span></div>}
           {state === 'ready' && devices.length > 0 && (
             <div className="table-scroll"><table><thead><tr><th scope="col">Device name</th><th scope="col">Type</th><th scope="col">IP address</th><th scope="col">Status</th><th scope="col">Device ID</th></tr></thead><tbody>
-              {devices.map((device) => <tr key={device.device_id}><td><span className="device-name"><span className="device-icon"><Server size={16} /></span>{device.name}</span></td><td className="type">{device.device_type}</td><td className="mono">{device.ip_address}</td><td><span className={`status ${device.status}`}><span aria-hidden="true" />{device.status}</span></td><td className="mono device-id">{device.device_id}</td></tr>)}
+              {devices.map((device) => <tr key={device.device_id}><td><span className="device-name"><span className="device-icon"><Server size={16} /></span>{device.name}</span></td><td className="type">{device.device_type}</td><td className="mono">{device.ip_address}</td><td>{user?.role === 'admin' ? <select className={`status-select ${device.status}`} aria-label={`Set ${device.name} status`} value={device.status} disabled={statusUpdatingId === device.device_id} onChange={(event) => void changeDeviceStatus(device, event.target.value as DeviceStatus)}><option value="online">Online</option><option value="offline">Offline</option></select> : <span className={`status ${device.status}`}><span aria-hidden="true" />{device.status}</span>}</td><td className="mono device-id">{device.device_id}</td></tr>)}
             </tbody></table></div>
           )}
         </section>
         <footer><span>NETPULSE / DEVICE INVENTORY</span><span>Network operations</span></footer>
       </main>
-      {formOpen && <DeviceForm onClose={() => setFormOpen(false)} onCreated={(name) => { setFormOpen(false); setNotice(`${name} was added successfully.`); setRefresh((value) => value + 1) }} />}
+      {formOpen && user?.role === 'admin' && <DeviceForm onClose={() => setFormOpen(false)} onCreated={(name) => { setFormOpen(false); setNotice(`${name} was added successfully.`); setRefresh((value) => value + 1) }} />}
     </div>
   )
 }

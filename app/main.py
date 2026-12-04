@@ -6,13 +6,17 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 import structlog
 
+from app.config import CORS_ORIGINS
 from app.db.database import Base, Engine, engine
 from app.logging_config import configure_logging
 import app.db.models
 from app.routes.analytics import router as analytics_router
 from app.routes.alerts import router as alerts_router
+from app.routes.auth import router as auth_router
 from app.routes.devices import router as devices_router
 from app.routes.health import router as health_router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
@@ -41,6 +45,14 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         yield
 
     app = FastAPI(title="Device API", version="1.0.0", lifespan=app_lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
@@ -59,6 +71,9 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             response = await call_next(request)
             status_code = response.status_code
             response.headers["X-Request-ID"] = request_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
             return response
         except Exception as error:
             logger.exception(
@@ -109,6 +124,16 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             content={"detail": str(error) or "Device not found."},
         )
 
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_error_handler(
+        _request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        safe_errors = [
+            {key: detail[key] for key in ("loc", "msg", "type") if key in detail}
+            for detail in error.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": safe_errors})
+
     @app.exception_handler(Exception)
     async def unexpected_error_handler(
         request: Request, _error: Exception
@@ -116,10 +141,16 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         return PlainTextResponse(
             "Internal Server Error",
             status_code=500,
-            headers={"X-Request-ID": request.state.request_id},
+            headers={
+                "X-Request-ID": request.state.request_id,
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+                "Referrer-Policy": "strict-origin-when-cross-origin",
+            },
         )
 
     app.include_router(analytics_router)
+    app.include_router(auth_router)
     app.include_router(devices_router)
     app.include_router(alerts_router)
     app.include_router(health_router)

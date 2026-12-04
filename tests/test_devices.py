@@ -13,6 +13,8 @@ from app.db.database import Base, get_session
 from app.events import DeviceCreated, EventBus
 from app.logging_config import configure_logging
 from app.main import create_app
+from app.db.models import UserRow
+from app.security import create_access_token, hash_password
 from app.services.device_service import DeviceAlreadyExistsError, DeviceService
 
 
@@ -43,8 +45,21 @@ def client(tmp_path) -> Generator[TestClient, None, None]:
 
     app = create_app(database_engine=test_engine)
     app.dependency_overrides[get_session] = override_get_session
+    with test_session_factory.begin() as session:
+        admin = UserRow(
+            username="test-admin",
+            hashed_password=hash_password("test-fixture-password"),
+            role="admin",
+        )
+        session.add(admin)
+        session.flush()
+        access_token = create_access_token(admin.id)
     try:
-        with TestClient(app, raise_server_exceptions=False) as test_client:
+        with TestClient(
+            app,
+            raise_server_exceptions=False,
+            headers={"Authorization": f"Bearer {access_token}"},
+        ) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.clear()
@@ -239,6 +254,9 @@ def test_unexpected_errors_log_traceback_and_one_completion(
     assert response.status_code == 500
     assert response.text == "Internal Server Error"
     assert response.headers["X-Request-ID"] == "lab-trace-error"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
     events = [
         json.loads(record.getMessage())

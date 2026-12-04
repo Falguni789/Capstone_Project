@@ -8,8 +8,9 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import Base, get_session
-from app.db.models import AlertRow
+from app.db.models import AlertRow, UserRow
 from app.main import create_app
+from app.security import create_access_token, hash_password
 from scripts.seed_demo_alerts import cleanup_demo_alerts, seed_demo_alerts
 
 
@@ -21,6 +22,7 @@ def analytics_client(
         f"sqlite:///{tmp_path / 'analytics-test.db'}",
         connect_args={"check_same_thread": False},
     )
+    Base.metadata.create_all(bind=engine)
     session_factory = sessionmaker(
         bind=engine,
         autoflush=False,
@@ -41,8 +43,19 @@ def analytics_client(
 
     app = create_app(database_engine=engine)
     app.dependency_overrides[get_session] = override_get_session
+    with session_factory.begin() as session:
+        admin = UserRow(
+            username="test-admin",
+            hashed_password=hash_password("test-fixture-password"),
+            role="admin",
+        )
+        session.add(admin)
+        session.flush()
+        access_token = create_access_token(admin.id)
     try:
-        with TestClient(app) as client:
+        with TestClient(
+            app, headers={"Authorization": f"Bearer {access_token}"}
+        ) as client:
             yield client, session_factory
     finally:
         app.dependency_overrides.clear()

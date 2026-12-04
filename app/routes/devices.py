@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 import structlog
 
+from app.auth import get_current_user, require_admin
 from app.dependencies import get_device_service
 from app.models import (
     DeviceCreate,
@@ -15,7 +16,11 @@ from app.models import (
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
 
-router = APIRouter(prefix="/devices", tags=["devices"])
+router = APIRouter(
+    prefix="/devices",
+    tags=["devices"],
+    dependencies=[Depends(get_current_user)],
+)
 logger = structlog.get_logger(__name__)
 
 
@@ -27,6 +32,7 @@ logger = structlog.get_logger(__name__)
 )
 def create_device(
     payload: DeviceCreate,
+    _: None = Depends(require_admin),
     service: DeviceService = Depends(get_device_service, scope="function"),
 ) -> DeviceResponse:
     logger.info("device_registration_requested")
@@ -81,6 +87,7 @@ def get_device(
 def update_device_status(
     device_id: UUID,
     payload: StatusUpdate,
+    _: None = Depends(require_admin),
     service: DeviceService = Depends(get_device_service, scope="function"),
 ) -> DeviceResponse:
     return service.update_status(device_id, payload)
