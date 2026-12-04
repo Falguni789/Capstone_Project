@@ -50,6 +50,12 @@ class DeviceService:
         if isinstance(device, DeviceResponse):
             registered_device = device
         else:
+            for existing in self.repository.list_devices():
+                if existing.name == device.name and existing.ip_address == device.ip_address:
+                    raise DeviceAlreadyExistsError(
+                        "A device with this name and IP address already exists",
+                        device_id=existing.device_id,
+                    )
             registered_device = DeviceResponse(
                 device_id=uuid4(), **device.model_dump()
             )

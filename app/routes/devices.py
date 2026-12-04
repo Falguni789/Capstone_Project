@@ -23,7 +23,7 @@ logger = structlog.get_logger(__name__)
     "",
     response_model=DeviceResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={409: {"description": "A device with this ID already exists."}},
+    responses={409: {"description": "The device already exists."}},
 )
 def create_device(
     payload: DeviceCreate,

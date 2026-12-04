@@ -90,10 +90,28 @@ def test_device_list_filters_pagination_and_validation(client: TestClient) -> No
     assert response.headers["X-Request-ID"] == "list-check"
     assert client.get("/devices", params={"status": "offline", "device_type": "router"}).json() == [created[2]]
     assert client.get("/devices", params={"search": "cIsCo"}).json() == [device for device in ordered if "Cisco" in device["name"]]
+    assert client.get("/devices", params={"search": "cisco", "status": "online", "device_type": "router"}).json() == [created[0]]
+    assert client.get("/devices", params={"search": "NoSuchDevice"}).json() == []
     assert client.get("/devices", params={"limit": 1, "offset": 1}).json() == ordered[1:2]
     assert client.get("/devices", params={"offset": 1}).json() == ordered[1:]
     for params in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
         assert client.get("/devices", params=params).status_code == 422
+
+
+def test_registration_validation_duplicate_and_persistence(client: TestClient) -> None:
+    payload = {"name": "Chennai-Edge-Router", "device_type": "router", "ip_address": "192.168.80.10"}
+    created = client.post("/devices", json=payload, headers={"X-Request-ID": "create-check"})
+    assert created.status_code == 201
+    assert created.headers["X-Request-ID"] == "create-check"
+    assert created.json()["status"] == "online"
+    UUID(created.json()["device_id"])
+    duplicate = client.post("/devices", json=payload, headers={"X-Request-ID": "duplicate-check"})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == "A device with this name and IP address already exists"
+    assert duplicate.headers["X-Request-ID"] == "duplicate-check"
+    assert client.get("/devices").json() == [created.json()]
+    for invalid in ({**payload, "name": ""}, {**payload, "device_type": "invalid"}, {**payload, "ip_address": "999.1.1.1"}):
+        assert client.post("/devices", json=invalid).status_code == 422
 
 
 def test_registration_and_missing_device_emit_structured_events(
